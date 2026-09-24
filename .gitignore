@@ -1,0 +1,39 @@
+# Python 编译产物与缓存
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# 打包与构建
+build/
+dist/
+*.egg-info/
+.eggs/
+wheels/
+
+# 虚拟环境
+.venv/
+venv/
+env/
+ENV/
+
+# 工具缓存与测试产物
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+
+# 本地配置与密钥：截图服务 API Key 只放在 .env 里，不要提交
+.env
+.env.*
+*.local
+apikey
+
+# 插件数据目录（LOCALSTORE_USE_CWD=true 时截图会落到这里）
+data/
+stock-heatmap-*.png
