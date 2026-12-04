@@ -22,7 +22,7 @@ except ImportError:  # pragma: no cover - 兼容上游模块调整
 
 from .config import Config, resolve_timezone
 from .holiday import is_stock_open_day
-from .screenshot import capture_with_retries, cleanup_old_screenshots, save_screenshot
+from .screenshot import generate_with_retries, cleanup_old_screenshots, save_screenshot
 
 # SAA 只给部分适配器注册了 arg_dict 转换函数，Telegram / QQ 官方 / 飞书 这三个
 # 适配器一个都没注册，因此 arg_dict 失败时要用下表兜底判断（键取自 SAA 的
@@ -168,7 +168,7 @@ async def send_image(image_bytes: bytes, push_targets: Sequence[PushTarget]) -> 
 
 
 async def run_push(config: Config, data_dir: Path) -> None:
-    """定时任务入口：判断交易日后截图并推送。"""
+    """定时任务入口：判断交易日后生成热力图并推送。"""
     push_targets = parse_targets(config.stock_heatmap_targets)
     if not push_targets:
         logger.warning("股票热力图未配置 STOCK_HEATMAP_TARGETS，跳过本次定时任务。")
@@ -181,14 +181,8 @@ async def run_push(config: Config, data_dir: Path) -> None:
         logger.info(f"{today.isoformat()} 不是股票开盘日，跳过股票热力图推送。")
         return
 
-    if not config.stock_heatmap_screenshot_api_key.strip():
-        logger.error(
-            "股票热力图未配置 STOCK_HEATMAP_SCREENSHOT_API_KEY，跳过本次推送。"
-        )
-        return
-
     try:
-        image_bytes = await capture_with_retries(config)
+        image_bytes = await generate_with_retries(config)
     except asyncio.CancelledError:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -202,7 +196,7 @@ async def run_push(config: Config, data_dir: Path) -> None:
         logger.info(f"股票热力图已发送到 {sent}/{len(push_targets)} 个会话。")
     else:
         logger.warning(
-            f"股票热力图截图成功，但 {len(push_targets)} 个推送目标都没有收到，"
+            f"股票热力图生成成功，但 {len(push_targets)} 个推送目标都没有收到，"
             "请检查对应适配器的 Bot 是否已连接。"
         )
 

@@ -1,6 +1,6 @@
 # NoneBot 股票热力图定时推送
 
-这个插件会在每个中国股票有效开盘日的北京时间 15:00，调用截图服务截取 `https://map.wenyuanw.me/`，然后把图片主动发送到配置的会话。
+这个插件会在每个中国股票有效开盘日的北京时间 15:00，从 [dapan.app](https://dapan.app/) 拉取 A 股行情数据，在本地绘制成热力图，然后把图片主动发送到配置的会话。
 
 它是 [astrbot_plugin_stock_heatmap](../astrbot_plugin_stock_heatmap/) 的 NoneBot2 版本。
 
@@ -8,8 +8,9 @@
 
 - 定时任务：默认在有效开盘日 15:00（收盘后）自动推送
 - 交易日判断：周末始终休市，法定休市日按 [holiday-cn](https://github.com/NateScarlet/holiday-cn) 判定，取不到数据时安全跳过
-- 截图失败重试：默认最多 3 次，间隔 60 秒
-- 手动推送：发送【A股热力图】立即截图并发到当前会话，方便验证配置
+- 本地渲染：直接调用站点的公开行情接口取数，用 Pillow 复刻站点的 Treemap 布局与配色绘制图片，不需要浏览器、不依赖第三方截图服务、不需要 API Key
+- 失败重试：默认最多 3 次，间隔 60 秒
+- 手动推送：发送【A股热力图】立即生成并发到当前会话，方便验证配置
 - 跨平台发送：借助 `nonebot-plugin-send-anything-anywhere` 支持 OneBot v11/v12、QQ 官方、Telegram、飞书、Discord 等适配器
 
 ## 安装
@@ -20,13 +21,7 @@
 # 依赖插件
 nb plugin install nonebot-plugin-apscheduler nonebot-plugin-localstore nonebot-plugin-send-anything-anywhere
 
-# httpx：NoneBot 本身不自带（只是它的 httpx/all 额外依赖），必须单独装
-pip install -r requirements.txt
-```
-
-`requirements.txt` 等价于上面两步的合集，也可以直接：
-
-```bash
+# httpx / Pillow 是插件的直接依赖，nonebot2 并不保证带上
 pip install -r requirements.txt
 ```
 
@@ -38,27 +33,37 @@ nb plugin install nonebot-plugin-stock-heatmap
 pip install nonebot-plugin-stock-heatmap
 ```
 
-这两种方式会自动带上 `httpx` 与三个依赖插件。
+这两种方式会自动带上 `httpx`、`pillow` 与三个依赖插件。
 
 插件会自动 `require` 以下依赖插件：`nonebot-plugin-apscheduler`、`nonebot-plugin-localstore`、`nonebot-plugin-send-anything-anywhere`。
+
+### 中文字体
+
+绘制热力图需要中文字体。插件会自动探测 Windows、macOS 和常见 Linux 发行版的字体；如果服务器上没有中文字体（文字会显示成方框），安装系统字体即可，例如：
+
+```bash
+# Debian / Ubuntu
+apt install fonts-noto-cjk
+# CentOS / RHEL
+yum install google-noto-sans-cjk-fonts
+```
+
+也可以直接通过 `STOCK_HEATMAP_FONT_PATH` 指定任意 `.ttf` / `.ttc` 字体文件。
 
 ## 配置
 
 | 环境变量 | 说明 | 默认值 |
 | --- | --- | --- |
 | `STOCK_HEATMAP_TARGETS` | 推送目标列表，JSON 数组，元素为发送目标的 JSON 对象 | `[]` |
-| `STOCK_HEATMAP_SCREENSHOT_API_KEY` | 截图服务 API Key，在 screenshots.redbin.cn 控制台创建 | 空 |
-| `STOCK_HEATMAP_SCREENSHOT_API_URL` | 截图服务接口地址 | `https://screen.redbin.cn/screenshot` |
-| `STOCK_HEATMAP_TARGET_URL` | 待截图网页 | `https://map.wenyuanw.me/` |
-| `STOCK_HEATMAP_WIDTH` / `STOCK_HEATMAP_HEIGHT` | 截图视口宽 / 高，范围 1-4096 | `1920` / `1080` |
-| `STOCK_HEATMAP_SCALE` | 缩放倍数，范围 1-3，越大越清晰、体积越大 | `1` |
-| `STOCK_HEATMAP_DELAY_MS` | 页面加载完成后、截图前再等待的时间，范围 0-60000 | `8000` |
-| `STOCK_HEATMAP_TIMEOUT_MS` | 截图服务的页面超时，范围 1000-120000 | `120000` |
-| `STOCK_HEATMAP_FULL_PAGE` | 是否截取完整网页，设置 `STOCK_HEATMAP_SELECTOR` 后该项自动失效 | `true` |
-| `STOCK_HEATMAP_SELECTOR` | 只截取匹配该 CSS 选择器的元素，留空则整页截图 | 空 |
-| `STOCK_HEATMAP_RETRY_COUNT` | 一次任务内最多截图次数，范围 1-10；接口返回 4xx（Key 无效、配额用尽等）时不再重试 | `3` |
-| `STOCK_HEATMAP_RETRY_INTERVAL` | 两次截图尝试之间的间隔（秒） | `60` |
-| `STOCK_HEATMAP_KEEP_DAYS` | 历史截图保留天数，`0` 表示不清理 | `30` |
+| `STOCK_HEATMAP_TARGET_URL` | 热力图站点地址，插件请求它的 `/api/heatmap/treemap` 接口取数 | `https://dapan.app/` |
+| `STOCK_HEATMAP_MARKET` | 市场范围：`all` / `sse` / `szse` / `hs300` / `zza50` / `zza500` / `main` / `cyb` / `kcb` | `all` |
+| `STOCK_HEATMAP_PERIOD` | 涨跌周期：`day` / `week` / `month` / `year` | `day` |
+| `STOCK_HEATMAP_WIDTH` / `STOCK_HEATMAP_HEIGHT` | 图片宽 / 高，范围 320-8192 | `1920` / `1080` |
+| `STOCK_HEATMAP_FONT_PATH` | 绘制中文的字体文件，留空自动探测 | 空 |
+| `STOCK_HEATMAP_TIMEOUT_MS` | 请求行情接口的超时，范围 1000-300000 | `60000` |
+| `STOCK_HEATMAP_RETRY_COUNT` | 一次任务内最多尝试次数，范围 1-10；参数错误（市场 / 周期非法）不再重试 | `3` |
+| `STOCK_HEATMAP_RETRY_INTERVAL` | 两次尝试之间的间隔（秒） | `60` |
+| `STOCK_HEATMAP_KEEP_DAYS` | 历史图片保留天数，`0` 表示不清理 | `30` |
 | `STOCK_HEATMAP_PUSH_HOUR` / `STOCK_HEATMAP_PUSH_MINUTE` | 定时推送时间 | `15` / `0` |
 | `STOCK_HEATMAP_TIMEZONE` | 定时与交易日判断使用的时区 | `Asia/Shanghai` |
 | `STOCK_HEATMAP_HOLIDAY_DATA_URL` | 节假日数据地址，必须保留 `{year}` 占位符 | holiday-cn 主库 raw 地址 |
@@ -68,27 +73,23 @@ pip install nonebot-plugin-stock-heatmap
 ### 示例 `.env`
 
 ```dotenv
-STOCK_HEATMAP_SCREENSHOT_API_KEY=sk_xxxxxxxxxxxx
 STOCK_HEATMAP_TARGETS=[{"platform_type": "qq_group", "group_id": 114514}]
+# 只看沪深 300 的今年以来涨跌
+STOCK_HEATMAP_MARKET=hs300
+STOCK_HEATMAP_PERIOD=year
 ```
 
-## 截图范围与等待时间
+## 出图说明
 
-截图服务支持的参数不止插件默认使用的那几个，其中两个直接影响出图效果：
+热力图按「一级行业板块 → 二级板块 → 个股」三层布局，色块面积按流通市值分配，颜色按涨跌幅着色（红涨绿跌，与站点 classic 主题一致）：
 
-**`STOCK_HEATMAP_SELECTOR`**（对应接口的 `selector`）只截取页面上匹配该选择器的元素。以 `https://map.wenyuanw.me/` 为例，行情主体是一块 `<canvas>`，页面上的顶栏、侧边栏、图例都在它外面：
+- **板块**：整块图片先按一级行业（电子、银行、食品饮料……）切分，每个板块顶部有一条标题栏，颜色是该板块的加权涨跌幅。
+- **二级板块**：板块内部再按二级行业（半导体、消费电子、银行……）分区，个股只在自己的二级板块内排布，避免同行业股票被打散。
+- **个股**：面积代表市值权重，颜色代表涨跌幅；格子够大时显示名称和涨跌幅，太小就只保留颜色。
 
-```dotenv
-STOCK_HEATMAP_SELECTOR=canvas
-```
+同一份布局和配色来自站点开源的 [a-share-heatmap](https://github.com/wenyuanw/a-share-heatmap)，因此出图效果与站点在线版本基本一致，区别是不再叠加站点顶部工具栏、侧边栏和底部图例。
 
-这样出图就是纯热力图本体，和站点自带的「分享」按钮裁出来的范围一致（站点分享图额外用 canvas 画了 logo、网址和时间戳，截图接口没法叠加这些文字，但页面顶栏本身就带标题和周期，需要的话可以不用选择器、整页截图）。选择器写错或页面上没有匹配元素时接口会报错，插件会按 `STOCK_HEATMAP_RETRY_COUNT` 重试，错误信息里有接口原文，便于排查。
-
-**`STOCK_HEATMAP_DELAY_MS`**（对应接口的 `delay`）是页面加载完成后、真正截图前再等的时间。像 A 股热力图这种页面，骨架数据（`/api/heatmap/treemap`）到位后还会通过 SSE 持续推行情快照，canvas 是边收边画的，所以「能打开」不等于「画完了」——默认 8 秒是按这个页面给的，网络慢或者开了 `scale`、设备类型切到 mobile 时可以继续调大（上限 60000）。整页截图时如果画面里有整块空白，基本都是这个值不够。
-
-**`STOCK_HEATMAP_SCALE`**（对应接口的 `scale`）是用更高分辨率渲染页面，不是把出图放大，所以热力图里那些小方块和数字会真的更清楚。代价是体积按倍数平方涨，插件在图片超过 4MB 时会打一条日志提醒——推送走的是 base64，体积还要再乘 4/3，部分 OneBot 实现到那个量级会直接拒收。
-
-接口还有 `quality`（只对 jpeg/webp 生效，插件固定用 png）、`close_popups`、`remove_selectors`、`scroll_delay` / `max_scroll_height`（滚动截图，用于触发懒加载）等参数，当前场景都用不上，有需要可以再加。
+`STOCK_HEATMAP_WIDTH` / `STOCK_HEATMAP_HEIGHT` 控制图片尺寸：1920×1080 与站点默认视口一致，细节最完整；如果群聊里嫌图片太大，可以降到 1280×720 或 960×540（体积会明显变小，但小格子会省略文字）。插件在图片超过 4MB 时会打一条日志提醒——推送走的是 base64，体积还要再乘 4/3，部分 OneBot 实现到那个量级会直接拒收。
 
 ## 获取推送目标
 
@@ -124,9 +125,9 @@ STOCK_HEATMAP_TARGETS=[{"platform_type": "qq_group", "group_id": 114514}]
 
 | 命令 | 别名 | 说明 |
 | --- | --- | --- |
-| `/A股热力图` | `/a-share-heatmap` | 立即截图并发送到当前会话，不受交易日限制，用于验证配置 |
+| `/A股热力图` | `/a-share-heatmap` | 立即生成并发送到当前会话，不受交易日限制，用于验证配置 |
 
-手动推送会消耗截图服务的额度，可以用 `STOCK_HEATMAP_ALLOW_MANUAL_COMMAND=false` 关掉；也可以通过 NoneBot 的权限体系（如 `SUPERUSERS`、自定义 `Permission`）进一步限制。截图期间不会再发送任何文字提示，只有最终成功时的图片或失败时的错误信息。
+手动推送会多拉一次行情数据，可以用 `STOCK_HEATMAP_ALLOW_MANUAL_COMMAND=false` 关掉；也可以通过 NoneBot 的权限体系（如 `SUPERUSERS`、自定义 `Permission`）进一步限制。生成期间不会再发送任何文字提示，只有最终成功时的图片或失败时的错误信息。
 
 ## 交易日判断
 
@@ -136,17 +137,19 @@ STOCK_HEATMAP_TARGETS=[{"platform_type": "qq_group", "group_id": 114514}]
 
 ## 数据目录
 
-截图会按 `stock-heatmap-<日期>.png` 保存在 `nonebot-plugin-localstore` 分配给插件的数据目录中，同一天的截图会覆盖；`STOCK_HEATMAP_KEEP_DAYS` 天以前的截图会在每次推送后自动清理。
+图片会按 `stock-heatmap-<日期>.png` 保存在 `nonebot-plugin-localstore` 分配给插件的数据目录中，同一天的图片会覆盖；`STOCK_HEATMAP_KEEP_DAYS` 天以前的图片会在每次推送后自动清理。
 
 localstore 默认使用系统的用户数据目录（Windows 上例如 `%LOCALAPPDATA%\nonebot2\nonebot_plugin_stock_heatmap`），设置 `LOCALSTORE_USE_CWD=true` 后会放到项目目录下的 `data/nonebot_plugin_stock_heatmap/`，也可以用 `LOCALSTORE_DATA_DIR` 指定其他位置。
 
 ## 排查
 
-- **报 `ModuleNotFoundError: No module named 'httpx'`**：`httpx` 是插件的直接依赖，但 NoneBot 只在 `httpx` / `all` 额外依赖里才装它，执行 `pip install httpx` 即可（或直接用 `pip install nonebot-plugin-stock-heatmap` 装插件）。
-- **定时推送没有发出**：启动日志会提示缺少 `STOCK_HEATMAP_TARGETS` 或 API Key；推送当天是不是交易日、截图是否失败，也会在日志里说明，直接搜插件名即可。
-- **命令没反应**：`STOCK_HEATMAP_ALLOW_MANUAL_COMMAND=false` 时手动命令会被拒绝；另外命令需要 NoneBot 的命令前缀（默认 `/`）。截图期间不会发任何提示消息，等待图片即可。
-- **截图里内容不全 / 有大片空白**：说明截图时页面还没画完，调大 `STOCK_HEATMAP_DELAY_MS`（见上文「截图范围与等待时间」）。A 股热力图的 canvas 是随行情流式重绘的，等 8-15 秒比较稳。
-- **想要站点「分享」按钮那种只截行情主体的效果**：设置 `STOCK_HEATMAP_SELECTOR=canvas`。
+- **报 `ModuleNotFoundError: No module named 'httpx'` / `PIL`**：`httpx` 和 `Pillow` 是插件的直接依赖，但 NoneBot 本身不保证带上，执行 `pip install httpx pillow` 即可（或直接用 `pip install nonebot-plugin-stock-heatmap` 装插件）。
+- **图片里的中文显示成方框**：服务器缺少中文字体，安装 `fonts-noto-cjk`（Debian / Ubuntu）或用 `STOCK_HEATMAP_FONT_PATH` 指定字体文件，启动日志里也会有一条警告。
+- **报「行情接口返回 HTTP …」**：站点临时不可用或网络问题，5xx / 408 / 429 会自动重试；如果持续失败可以稍后再试，或把 `STOCK_HEATMAP_TARGET_URL` 指向自托管的站点。
+- **报「行情接口拒绝了请求参数」**：`STOCK_HEATMAP_MARKET` 或 `STOCK_HEATMAP_PERIOD` 不在允许的取值里，对照上面的配置表修正。
+- **定时推送没有发出**：启动日志会提示缺少 `STOCK_HEATMAP_TARGETS`；推送当天是不是交易日、生成是否失败，也会在日志里说明，直接搜插件名即可。
+- **命令没反应**：`STOCK_HEATMAP_ALLOW_MANUAL_COMMAND=false` 时手动命令会被拒绝；另外命令需要 NoneBot 的命令前缀（默认 `/`）。生成期间不会发任何提示消息，等待图片即可。
+- **想看纯行情、不带板块标题**：目前布局固定带板块标题栏，样式与站点一致；只调整尺寸不会去掉标题。
 - **收到的是 `[CQ:image,file=file://...]` 这样的文本而不是图片**：说明 OneBot 实现（go-cqhttp / NapCat / Lagrange）读不到机器人进程里的那个文件路径，常见于两者跑在不同容器或不同用户下。插件现在直接发送图片字节，不再依赖对方读取本地文件；如果仍然出现，请确认适配器版本足够新。
 - **时区回退**：日志出现“无法加载时区”说明系统没有 IANA 时区库，此时按固定 UTC+8 计算，可 `pip install tzdata` 解决。
 - **发送目标不生效**：日志会说明“没有可以发送到 … 的 Bot”，检查该目标对应的适配器是否已连接；多机器人时给目标加上 `bot_id`。
@@ -162,6 +165,7 @@ localstore 默认使用系统的用户数据目录（Windows 上例如 `%LOCALAP
 | `data/plugin_data/<plugin>` | `nonebot-plugin-localstore` 的插件数据目录 |
 | `MessageChain().file_image()` | `nonebot-plugin-send-anything-anywhere` 的 `MessageFactory(Image(...))` |
 | `aiohttp` | `httpx` |
+| 第三方截图 API | 行情接口 + Pillow 本地绘制 |
 
 ## 相关文档
 
@@ -169,5 +173,5 @@ localstore 默认使用系统的用户数据目录（Windows 上例如 `%LOCALAP
 - [NoneBot2 定时任务](https://nonebot.dev/docs/best-practice/scheduler)
 - [NoneBot2 本地存储](https://nonebot.dev/docs/best-practice/data-storing)
 - [nonebot-plugin-send-anything-anywhere](https://send-anything-anywhere.felinae98.cn/)
-- [截图 API 文档](https://screenshots.redbin.cn/docs)
-- [A股热力图](https://map.wenyuanw.me/) / [GitHub](https://github.com/wenyuanw/a-share-heatmap)
+- [Pillow 文档](https://pillow.readthedocs.io/)
+- [A股热力图](https://dapan.app/) / [GitHub](https://github.com/wenyuanw/a-share-heatmap)

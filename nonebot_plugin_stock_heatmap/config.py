@@ -4,24 +4,21 @@ from __future__ import annotations
 
 from datetime import timedelta, timezone, tzinfo
 from functools import cache
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from nonebot import logger
 from pydantic import BaseModel, Field
 
 # 与 AstrBot 版保持一致的默认值。
-DEFAULT_TARGET_URL = "https://map.wenyuanw.me/"
-DEFAULT_SCREENSHOT_API_URL = "https://screen.redbin.cn/screenshot"
+DEFAULT_TARGET_URL = "https://dapan.app/"
 DEFAULT_HOLIDAY_DATA_URL = (
     "https://raw.githubusercontent.com/NateScarlet/holiday-cn/master/{year}.json"
 )
 
-# 截图服务对参数的取值范围限制。
-ViewportSize = Annotated[int, Field(ge=1, le=4096)]
-Scale = Annotated[int, Field(ge=1, le=3)]
-DelayMs = Annotated[int, Field(ge=0, le=60000)]
-BrowserTimeoutMs = Annotated[int, Field(ge=1000, le=120000)]
+# 热力图参数取值范围。
+CanvasSize = Annotated[int, Field(ge=320, le=8192)]
+HttpTimeoutMs = Annotated[int, Field(ge=1000, le=300000)]
 RetryCount = Annotated[int, Field(ge=1, le=10)]
 RetryIntervalSeconds = Annotated[int, Field(ge=0, le=3600)]
 KeepDays = Annotated[int, Field(ge=0, le=3650)]
@@ -42,50 +39,40 @@ class Config(BaseModel):
             "的 Target 序列化结果（JSON 对象）"
         ),
     )
-    stock_heatmap_screenshot_api_key: str = Field(
-        default="",
-        description="截图服务 API Key，在 screenshots.redbin.cn 控制台创建",
-    )
-    stock_heatmap_screenshot_api_url: str = Field(
-        default=DEFAULT_SCREENSHOT_API_URL,
-        description="截图服务接口地址",
-    )
     stock_heatmap_target_url: str = Field(
         default=DEFAULT_TARGET_URL,
-        description="待截图的网页地址",
-    )
-    stock_heatmap_width: ViewportSize = Field(default=1920, description="截图视口宽度")
-    stock_heatmap_height: ViewportSize = Field(default=1080, description="截图视口高度")
-    stock_heatmap_scale: Scale = Field(
-        default=1,
         description=(
-            "截图缩放倍数，1-3；调大是用更高分辨率渲染，热力图小方块更清晰，"
-            "但图片体积（以及推送的 base64 体积）成倍增加"
+            "热力图站点地址，插件会请求该站点的 /api/heatmap/treemap 接口取行情数据；"
+            "自托管时改成自己的站点地址即可"
         ),
     )
-    stock_heatmap_delay_ms: DelayMs = Field(
-        default=8000,
-        description="页面加载完成后、截图前再等待的时间（毫秒）；数据量大的页面需要调大",
+    stock_heatmap_market: Literal[
+        "all", "sse", "szse", "hs300", "zza50", "zza500", "main", "cyb", "kcb"
+    ] = Field(default="all", description="市场范围：全部、沪市、深市、沪深300 等")
+    stock_heatmap_period: Literal["day", "week", "month", "year"] = Field(
+        default="day",
+        description="涨跌周期：当日、近 5 日、近 20 日、今年以来",
     )
-    stock_heatmap_timeout_ms: BrowserTimeoutMs = Field(
-        default=120000, description="截图服务的页面超时（毫秒）"
-    )
-    stock_heatmap_full_page: bool = Field(default=True, description="是否截取完整网页")
-    stock_heatmap_selector: str = Field(
+    stock_heatmap_width: CanvasSize = Field(default=1920, description="图片宽度（像素）")
+    stock_heatmap_height: CanvasSize = Field(default=1080, description="图片高度（像素）")
+    stock_heatmap_font_path: str = Field(
         default="",
         description=(
-            "只截取匹配该 CSS 选择器的元素，例如 canvas；"
-            "留空则按 STOCK_HEATMAP_FULL_PAGE 截取整个页面"
+            "绘制中文使用的字体文件路径；留空时自动探测系统字体，"
+            "Linux 服务器可安装 fonts-noto-cjk"
         ),
     )
+    stock_heatmap_timeout_ms: HttpTimeoutMs = Field(
+        default=60000, description="请求行情接口的超时（毫秒）"
+    )
     stock_heatmap_retry_count: RetryCount = Field(
-        default=3, description="截图失败后的最多尝试次数"
+        default=3, description="获取数据失败后的最多尝试次数"
     )
     stock_heatmap_retry_interval: RetryIntervalSeconds = Field(
-        default=60, description="两次截图尝试之间的间隔（秒）"
+        default=60, description="两次尝试之间的间隔（秒）"
     )
     stock_heatmap_keep_days: KeepDays = Field(
-        default=30, description="历史截图保留天数，0 表示不清理"
+        default=30, description="历史图片保留天数，0 表示不清理"
     )
     stock_heatmap_push_hour: Hour = Field(
         default=15, description="定时推送的小时（24 小时制）"
@@ -101,7 +88,7 @@ class Config(BaseModel):
     )
     stock_heatmap_allow_manual_command: bool = Field(
         default=True,
-        description="是否允许用户通过【A股热力图】命令手动触发一次截图推送",
+        description="是否允许用户通过【A股热力图】命令手动触发一次生成与推送",
     )
     stock_heatmap_command_priority: Priority = Field(
         default=5, description="命令响应器的优先级"
