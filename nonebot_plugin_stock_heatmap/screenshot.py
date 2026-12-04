@@ -49,7 +49,8 @@ _BOARD_GAP = 2.0
 _SUB_BOARD_GAP = 1.5
 _STOCK_GAP = 0.6
 
-# 个股文字的最小格子尺寸（以 1920 像素宽为基准）和字号区间。
+# 个股文字的最小格子尺寸和字号区间，均以 1920 像素宽为基准；
+# 渲染时会按实际宽度等比放大，保证高分辨率出图里的文字同样清晰。
 _STOCK_TEXT_MIN_WIDTH = 20
 _STOCK_TEXT_MIN_HEIGHT = 14
 _STOCK_TEXT_MIN_SIZE = 7.0
@@ -275,11 +276,18 @@ class _Renderer:
     def __init__(self, width: int, height: int, font_path: str) -> None:
         self.width = width
         self.height = height
+        # 所有字号和间隙都以 1920 像素宽为基准等比放大，这样输出分辨率
+        # 翻倍时文字跟着翻倍，而不是变成一堆看不清的小字。
+        self.scale = width / 1920
+        self._font_path = font_path or _detect_font()
         self.image = Image.new("RGB", (width, height), _BACKGROUND_BOTTOM)
         self.draw = ImageDraw.Draw(self.image)
-        self._font_path = font_path or _detect_font()
         self._fonts: dict[int, ImageFont.FreeTypeFont] = {}
         self._paint_background()
+
+    def px(self, value: float, minimum: float = 1.0) -> float:
+        """把 1920 基准的尺寸换算成当前分辨率的像素值。"""
+        return max(minimum, value * self.scale)
 
     def _paint_background(self) -> None:
         for y in range(self.height):
@@ -289,7 +297,7 @@ class _Renderer:
             )
 
     def font(self, size: float) -> ImageFont.FreeTypeFont:
-        pixel_size = max(6, int(size))
+        pixel_size = max(6, int(round(size)))
         cached = self._fonts.get(pixel_size)
         if cached is None:
             try:
@@ -309,7 +317,10 @@ class _Renderer:
         if right < left or bottom < top:
             return
         self.draw.rectangle(
-            [left, top, right, bottom], fill=fill, outline=outline, width=1
+            [left, top, right, bottom],
+            fill=fill,
+            outline=outline,
+            width=max(1, int(round(self.scale))),
         )
 
     def centered_text(
@@ -353,12 +364,13 @@ def render_heatmap(data: HeatmapData, config: Config) -> bytes:
     )
 
     for board_rect in binary_treemap(
-        boards, renderer.width, renderer.height, _BOARD_GAP
+        boards, renderer.width, renderer.height, renderer.px(_BOARD_GAP)
     ):
         _draw_board(renderer, board_rect)
 
     buffer = BytesIO()
-    renderer.image.save(buffer, format="PNG", optimize=True)
+    # compress_level 9 比默认值多花一点 CPU，但能明显压小大尺寸纯色块的 PNG。
+    renderer.image.save(buffer, format="PNG", optimize=True, compress_level=9)
     image_bytes = buffer.getvalue()
     if len(image_bytes) < 100:
         raise HeatmapError("生成的图片为空", retryable=False)
@@ -375,9 +387,9 @@ def _draw_board(renderer: _Renderer, board_rect: Rect) -> None:
         return
 
     header = min(
-        _BOARD_HEADER_MAX,
+        renderer.px(_BOARD_HEADER_MAX),
         max(
-            _BOARD_HEADER_MIN,
+            renderer.px(_BOARD_HEADER_MIN),
             board_rect.height * _BOARD_HEADER_RATIO,
             board_rect.width / 24,
         ),
@@ -391,9 +403,12 @@ def _draw_board(renderer: _Renderer, board_rect: Rect) -> None:
     renderer.rect(board_rect, (0, 0, 0), _BOARD_BORDER)
 
     font_size = min(header * 0.62, board_rect.width / max(4, len(name) * 0.9))
-    font_size = max(9, font_size)
+    font_size = max(renderer.px(9), font_size)
     renderer.draw.text(
-        (board_rect.x + 5, board_rect.y + (header - font_size * 1.25) / 2),
+        (
+            board_rect.x + renderer.px(5),
+            board_rect.y + (header - font_size * 1.25) / 2,
+        ),
         name,
         font=renderer.font(font_size),
         fill=_TEXT,
@@ -401,7 +416,7 @@ def _draw_board(renderer: _Renderer, board_rect: Rect) -> None:
 
     inner_y = board_rect.y + header
     inner_height = board_rect.height - header
-    if inner_height < 8:
+    if inner_height < renderer.px(8):
         return
 
     # 先按二级板块分组，再在每个板块内画个股，和站点的层次一致。
@@ -417,7 +432,7 @@ def _draw_board(renderer: _Renderer, board_rect: Rect) -> None:
         _prepare(sub_boards),
         board_rect.width,
         inner_height,
-        _SUB_BOARD_GAP,
+        renderer.px(_SUB_BOARD_GAP),
     ):
         sub_rect = Rect(
             sub_rect.item,
@@ -434,7 +449,7 @@ def _draw_sub_board(renderer: _Renderer, sub_rect: Rect) -> None:
     if not stocks:
         return
     for stock_rect in binary_treemap(
-        stocks, sub_rect.width, sub_rect.height, _STOCK_GAP
+        stocks, sub_rect.width, sub_rect.height, renderer.px(_STOCK_GAP)
     ):
         stock_rect = Rect(
             stock_rect.item,
@@ -454,10 +469,10 @@ def _draw_stock(renderer: _Renderer, stock_rect: Rect) -> None:
     change_pct = _number(change_pct) if change_pct is not None else None
     renderer.rect(stock_rect, heat_color(change_pct))
 
-    # 太小的格子放不下文字，纯色块即可；阈值按站点(1920 宽)等比换算。
-    minimum_width = _STOCK_TEXT_MIN_WIDTH * renderer.width / 1920
-    minimum_height = _STOCK_TEXT_MIN_HEIGHT * renderer.width / 1920
-    if stock_rect.width < minimum_width or stock_rect.height < minimum_height:
+    # 太小的格子放不下文字，纯色块即可。
+    if stock_rect.width < renderer.px(_STOCK_TEXT_MIN_WIDTH) or stock_rect.height < renderer.px(
+        _STOCK_TEXT_MIN_HEIGHT
+    ):
         return
 
     name = str(stock.get("name") or "")
@@ -465,22 +480,22 @@ def _draw_stock(renderer: _Renderer, stock_rect: Rect) -> None:
     # 字号同时受宽、高和面积约束：格子越小字越小，放不下就整段不画，
     # 避免相邻格子的文字互相压到对方区域。
     name_size = min(
-        _STOCK_TEXT_MAX_SIZE,
+        renderer.px(_STOCK_TEXT_MAX_SIZE),
         stock_rect.width / (len(name) + 1.2),
         stock_rect.height * 0.34,
         math.sqrt(stock_rect.width * stock_rect.height) * 0.2,
     )
-    if name_size < _STOCK_TEXT_MIN_SIZE:
+    if name_size < renderer.px(_STOCK_TEXT_MIN_SIZE):
         return
     name_font = renderer.font(name_size)
     name_width = renderer.draw.textlength(name, font=name_font)
-    if name_width > stock_rect.width - 4:
+    if name_width > stock_rect.width - renderer.px(4):
         return
 
     has_pct = bool(pct_text) and stock_rect.height >= name_size * 2.6
     line_height = name_size * 1.3
     total_height = line_height * (2 if has_pct else 1)
-    if total_height > stock_rect.height - 2:
+    if total_height > stock_rect.height - renderer.px(2):
         # 高度不够就只画名称。
         has_pct = False
         total_height = line_height
@@ -493,9 +508,9 @@ def _draw_stock(renderer: _Renderer, stock_rect: Rect) -> None:
     )
 
     if has_pct:
-        pct_size = max(_STOCK_TEXT_MIN_SIZE * 0.9, name_size * 0.85)
+        pct_size = max(renderer.px(_STOCK_TEXT_MIN_SIZE) * 0.9, name_size * 0.85)
         pct_width = renderer.draw.textlength(pct_text, font=renderer.font(pct_size))
-        if pct_width <= stock_rect.width - 4:
+        if pct_width <= stock_rect.width - renderer.px(4):
             renderer.centered_text(
                 stock_rect.x + stock_rect.width / 2,
                 top + line_height + (line_height - pct_size) / 2,

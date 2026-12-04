@@ -53,8 +53,16 @@ class Config(BaseModel):
         default="day",
         description="涨跌周期：当日、近 5 日、近 20 日、今年以来",
     )
-    stock_heatmap_width: CanvasSize = Field(default=1920, description="图片宽度（像素）")
-    stock_heatmap_height: CanvasSize = Field(default=1080, description="图片高度（像素）")
+    stock_heatmap_width: CanvasSize = Field(
+        default=3840,
+        description=(
+            "图片宽度（像素）。字号与间距按宽度等比缩放，宽度越大越清晰，"
+            "小格子里能显示名称的股票也越多；1920 为站点默认视口"
+        ),
+    )
+    stock_heatmap_height: CanvasSize = Field(
+        default=2160, description="图片高度（像素），建议保持与宽度相同的 16:9 比例"
+    )
     stock_heatmap_font_path: str = Field(
         default="",
         description=(
