@@ -15,27 +15,80 @@
 
 ## 安装
 
-项目尚未发布到 PyPI 时，直接把 `nonebot_plugin_stock_heatmap` 目录放进 NoneBot 项目的 `plugins/` 目录，然后安装依赖：
+> 这个插件不在 PyPI / 插件市场里，`nb plugin install` 只能装依赖插件，装不了它本身。
+
+**第 1 步：把插件目录放进 NoneBot 的 `plugins/`**
+
+`plugins/` 不是 NoneBot 的固定路径，而是你在 `bot.py` 里声明的插件目录。常见配置：
+
+```python
+# bot.py
+nonebot.load_from_toml("pyproject.toml")   # 读 [tool.nonebot] 的 plugin_dirs
+# 或直接
+nonebot.load_plugins("src/plugins")        # 目录名可自定义，例如 src/plugins
+```
+
+先确认你的 `plugins/` 实际在哪，再把整个 `nonebot_plugin_stock_heatmap/` 文件夹拷进去：
+
+```
+<你的 NoneBot 项目>/
+└── src/plugins/                 # 你的 plugin_dirs（按实际路径调整）
+    └── nonebot_plugin_stock_heatmap/
+        ├── __init__.py
+        ├── config.py
+        ├── holiday.py
+        ├── push.py
+        └── screenshot.py
+```
+
+不要把 `requirements.txt`、`pyproject.toml`、`README.md` 一起拷进 `plugins/`——依赖用下面的命令装，拷进去也不会被读取。
+
+**第 2 步：装依赖（在 NoneBot 项目根目录、用项目自己的解释器执行）**
 
 ```bash
-# 依赖插件
+# 三个依赖插件走 nb，会自动装到当前环境
 nb plugin install nonebot-plugin-apscheduler nonebot-plugin-localstore nonebot-plugin-send-anything-anywhere
 
-# httpx / Pillow 是插件的直接依赖，nonebot2 并不保证带上
-pip install -r requirements.txt
+# httpx / Pillow 是普通库，nb 装不了，直接用 pip
+python -m pip install "httpx>=0.27" "pillow>=10.3"
 ```
 
-发布到 PyPI 后也可以用：
+**不需要 `-r requirements.txt`**：那个文件在这个仓库根目录，只在你从仓库源码安装、且当前目录就是仓库根时才有意义。插件运行时只导入库，不读取该文件，所以最稳妥的就是上面直接写包名的命令。
+
+> 如果你确实想让 pip 读这个文件，先把仓库根目录的 `requirements.txt` 下载/上传到服务器上任意目录，然后在该目录执行 `python -m pip install -r requirements.txt`。只拷了插件子目录的话，服务器上并没有这个文件。
+
+**第 3 步：重启 NoneBot**
 
 ```bash
-nb plugin install nonebot-plugin-stock-heatmap
-# 或
-pip install nonebot-plugin-stock-heatmap
+nb run        # 或 python bot.py
 ```
 
-这两种方式会自动带上 `httpx`、`pillow` 与三个依赖插件。
+启动日志里出现「股票热力图定时任务已注册」即表示插件加载成功。
 
-插件会自动 `require` 以下依赖插件：`nonebot-plugin-apscheduler`、`nonebot-plugin-localstore`、`nonebot-plugin-send-anything-anywhere`。
+### 用哪个 Python / 用哪个 nb
+
+`nb` 和 `python` 必须来自**同一个环境**，否则依赖会装到别处、插件仍然导入失败。服务器上用虚拟环境时请先激活：
+
+```bash
+# 假设 venv 在项目下的 .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+which nb                          # 确认 nb 和 python 在同一个 venv
+which python
+nb plugin install ...
+python -m pip install "httpx>=0.27" "pillow>=10.3"
+```
+
+如果 `nb` 本身都找不到，可先 `python -m pip install nb-cli`，或直接用 `python -m nonebot run`。
+
+### 现在还需要装 httpx / Pillow 吗？
+
+旧版本截图走第三方 API，只需要 httpx；当前版本改用 Pillow 本地绘制，**Pillow 是必须的**，缺少时插件启动就会直接报错并提示 `pip install pillow`。httpx 仍然用于拉行情数据。可以先执行：
+
+```bash
+python -m pip install "httpx>=0.27" "pillow>=10.3"
+```
+
+重复安装是安全的，已满足版本要求时 pip 会直接跳过。
 
 ### 中文字体
 
@@ -143,7 +196,7 @@ localstore 默认使用系统的用户数据目录（Windows 上例如 `%LOCALAP
 
 ## 排查
 
-- **报 `ModuleNotFoundError: No module named 'httpx'` / `PIL`**：`httpx` 和 `Pillow` 是插件的直接依赖，但 NoneBot 本身不保证带上，执行 `pip install httpx pillow` 即可（或直接用 `pip install nonebot-plugin-stock-heatmap` 装插件）。
+- **报 `ModuleNotFoundError: No module named 'httpx'` / `PIL`**：`httpx` 和 `Pillow` 是插件的直接依赖，但 NoneBot 本身不保证带上。在 NoneBot 项目根目录、用项目自己的解释器执行 `python -m pip install "httpx>=0.27" "pillow>=10.3"`；用虚拟环境时先激活，确保 `python` 和 `nb` 来自同一个环境。
 - **图片里的中文显示成方框**：服务器缺少中文字体，安装 `fonts-noto-cjk`（Debian / Ubuntu）或用 `STOCK_HEATMAP_FONT_PATH` 指定字体文件，启动日志里也会有一条警告。
 - **报「行情接口返回 HTTP …」**：站点临时不可用或网络问题，5xx / 408 / 429 会自动重试；如果持续失败可以稍后再试，或把 `STOCK_HEATMAP_TARGET_URL` 指向自托管的站点。
 - **报「行情接口拒绝了请求参数」**：`STOCK_HEATMAP_MARKET` 或 `STOCK_HEATMAP_PERIOD` 不在允许的取值里，对照上面的配置表修正。
