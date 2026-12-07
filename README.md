@@ -58,7 +58,7 @@ yum install google-noto-sans-cjk-fonts
 | `STOCK_HEATMAP_TARGET_URL` | 热力图站点地址，插件请求它的 `/api/heatmap/treemap` 接口取数 | `https://dapan.app/` |
 | `STOCK_HEATMAP_MARKET` | 市场范围：`all` / `sse` / `szse` / `hs300` / `zza50` / `zza500` / `main` / `cyb` / `kcb` | `all` |
 | `STOCK_HEATMAP_PERIOD` | 涨跌周期：`day` / `week` / `month` / `year` | `day` |
-| `STOCK_HEATMAP_WIDTH` / `STOCK_HEATMAP_HEIGHT` | 图片宽 / 高，范围 320-8192；字号与间距按宽度等比缩放 | `3840` / `2160` |
+| `STOCK_HEATMAP_WIDTH` / `STOCK_HEATMAP_HEIGHT` | 图片宽 / 高，范围 320-8192；字号与间距按宽度等比缩放 | `1920` / `1080` |
 | `STOCK_HEATMAP_FONT_PATH` | 绘制中文的字体文件，留空自动探测 | 空 |
 | `STOCK_HEATMAP_TIMEOUT_MS` | 请求行情接口的超时，范围 1000-300000 | `60000` |
 | `STOCK_HEATMAP_RETRY_COUNT` | 一次任务内最多尝试次数，范围 1-10；参数错误（市场 / 周期非法）不再重试 | `3` |
@@ -89,7 +89,7 @@ STOCK_HEATMAP_PERIOD=year
 
 同一份布局和配色来自站点开源的 [a-share-heatmap](https://github.com/wenyuanw/a-share-heatmap)，因此出图效果与站点在线版本基本一致，区别是不再叠加站点顶部工具栏、侧边栏和底部图例。
 
-`STOCK_HEATMAP_WIDTH` / `STOCK_HEATMAP_HEIGHT` 控制图片尺寸，默认 3840×2160（4K）。所有字号、间隙、边框都按宽度相对于 1920 的倍数等比放大，因此提高分辨率不只是拉大图片，文字会同步变清晰，能显示名称的小格子也更多。实测体积：1920×1080 约 0.35MB、3840×2160 约 0.75MB、5760×3240 约 1.15MB（PNG 压缩级别 9）。如果群聊或 OneBot 实现嫌图片太大，可以降到 1920×1080 或 1280×720；插件在图片超过 4MB 时会打一条日志提醒——推送走的是 base64，体积还要再乘 4/3。
+`STOCK_HEATMAP_WIDTH` / `STOCK_HEATMAP_HEIGHT` 控制图片尺寸，默认 1920×1080（与站点默认视口一致），同屏能看到的股票最多。所有字号、间隙、边框都按宽度相对于 1920 的倍数等比放大，所以提高分辨率不只是拉大图片，文字会同步变清晰——但字号跟着放大后，同屏能看到的股票反而变少：3840×2160 下整图只看得到约「电子」板块的四分之一。实测体积：1920×1080 约 0.35MB、2560×1440 约 0.47MB、3840×2160 约 0.75MB、5760×3240 约 1.15MB（PNG 压缩级别 9）。需要点开原图细看时可以调高，发到群聊里看整体红绿分布则保持 1920 即可；插件在图片超过 4MB 时会打一条日志提醒——推送走的是 base64，体积还要再乘 4/3。
 
 ## 获取推送目标
 
